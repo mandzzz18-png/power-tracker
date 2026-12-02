@@ -62,7 +62,7 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 <div class="row"><div><label>Units loaded (kWh)</label><input type="number" inputmode="decimal" step="any" id="lu"></div>
 <div><label>Cost (optional)</label><input type="number" inputmode="decimal" step="any" id="lc"></div></div>
 <label class="chk"><input type="checkbox" id="lin"> Latest reading already includes these units</label>
-<p class="mu" style="margin:4px 0 10px">Only tick this if you have already taken a meter reading <b>after</b> the units appeared on the meter. Otherwise leave it unticked and set the time to when you actually loaded.</p>
+<p class="mu" style="margin:4px 0 10px">Tick this when you have already taken a reading after loading. The load will be placed just after that reading so today’s usage stays normal and the adjustment appears on the next day.</p>
 <button id="saveLoad">Add load</button>
 <p class="mu" id="loadEditHint" style="display:none;margin-top:6px">Editing existing load – save to update, or clear the form to cancel.</p>
 <div class="wrap" style="margin-top:8px"><table id="loads"></table></div></div>
@@ -225,15 +225,41 @@ function clearLoadForm(){
   $('saveLoad').textContent='Add load';
   $('loadEditHint').style.display='none';
 }
+// Helper: push a timestamp a few seconds later so the load falls AFTER a reading
+function afterTs(ts, seconds=10){
+  const d=new Date(ts);
+  if(isNaN(d.getTime())) return ts;
+  d.setSeconds(d.getSeconds()+seconds);
+  const p=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+}
+
 $('saveLoad').onclick=()=>{
   let ts=$('ld').value;const units=parseFloat($('lu').value),cost=parseFloat($('lc').value)||0;
   if(isNaN(units))return toast('Enter units loaded');
+
   if($('lin').checked){
     const last=[...S.days].sort((a,b)=>a.ts<b.ts?1:-1)[0];
     if(!last)return toast('Add a reading first');
-    if(!confirm('Confirm: your LATEST meter reading already includes these '+units+' kWh?\n\nOnly click OK if you took the reading AFTER the units appeared on the meter.\n\nIf you took the reading before loading, click Cancel and leave the checkbox unticked.'))return;
-    ts=last.ts;
+    if(!confirm('The load will be attached just AFTER your latest reading.\n\nToday’s usage will stay normal. The adjustment will appear on the NEXT reading.\n\nContinue?'))return;
+    // Place load a few seconds AFTER the reading → correction falls on the next day
+    ts=afterTs(last.ts, 10);
+  } else {
+    // Smart rule: if chosen time is within 30 min of any reading,
+    // automatically move it just after that reading so the big number lands on the next day.
+    const loadTime=new Date(ts).getTime();
+    if(!isNaN(loadTime)){
+      const nearby=S.days
+        .map(r=>({r, diff:Math.abs(new Date(r.ts).getTime()-loadTime)}))
+        .filter(x=>x.diff <= 30*60*1000)
+        .sort((a,b)=>a.diff-b.diff)[0];
+      if(nearby){
+        ts=afterTs(nearby.r.ts, 10);
+        toast('Load time adjusted to just after nearby reading');
+      }
+    }
   }
+
   if(!ts)return toast('Enter date and time');
   const wasEdit=!!editingLoadId;
   if(editingLoadId){
