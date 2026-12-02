@@ -47,16 +47,10 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 <section data-tab="add">
 <div class="card" style="margin-top:12px"><h2>Reading</h2>
 <div class="row"><div><label>Date &amp; time</label><input type="datetime-local" id="d"></div></div>
-<div class="row"><div><label>Meter reading (kWh)</label><input type="number" inputmode="decimal" step="any" id="m"></div></div>
-<div id="geyserRow" style="display:none;margin-bottom:8px">
-  <label>Geyser since last reading (kWh)</label>
-  <input type="number" inputmode="decimal" step="any" id="g" placeholder="leave blank if none">
-</div>
-<div class="row" style="margin-bottom:10px">
-  <button type="button" class="sec" id="toggleGeyser" style="width:auto;padding:8px 12px;font-size:13px">+ Add geyser reading</button>
-</div>
+<div class="row"><div><label>Meter reading (kWh)</label><input type="number" inputmode="decimal" step="any" id="m"></div>
+<div><label>Geyser since last reading (kWh) – optional</label><input type="number" inputmode="decimal" step="any" id="g" placeholder="leave blank if none"></div></div>
 <button id="saveDay">Save reading</button>
-<p class="mu">Add as many readings per day as you like (e.g. morning and evening). They all count as one day. Geyser is optional — hide it if you don’t track it. When hidden it counts as 0, so house usage equals total usage.</p></div>
+<p class="mu">Add as many readings per day as you like (e.g. morning and evening). They all count as one day. Leave the geyser box empty if you don't have a reading for it. It is then counted as 0, so house usage equals total usage.</p></div>
 <div class="card"><h2>Day note</h2>
 <div class="row"><div><label>Date</label><input type="date" id="nd"></div></div>
 <label>Why was use unusual? (power outage, guests, geyser left on…)</label>
@@ -68,7 +62,7 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 <div class="row"><div><label>Units loaded (kWh)</label><input type="number" inputmode="decimal" step="any" id="lu"></div>
 <div><label>Cost (optional)</label><input type="number" inputmode="decimal" step="any" id="lc"></div></div>
 <label class="chk"><input type="checkbox" id="lin"> Latest reading already includes these units</label>
-<p class="mu" style="margin:4px 0 10px">Tick this when you have already taken a reading after loading. The load will be placed just after that reading so today’s usage stays normal and the adjustment appears on the next day.</p>
+<p class="mu" style="margin:4px 0 10px">Only tick this if you have already taken a meter reading <b>after</b> the units appeared on the meter. Otherwise leave it unticked and set the time to when you actually loaded.</p>
 <button id="saveLoad">Add load</button>
 <p class="mu" id="loadEditHint" style="display:none;margin-top:6px">Editing existing load – save to update, or clear the form to cancel.</p>
 <div class="wrap" style="margin-top:8px"><table id="loads"></table></div></div>
@@ -106,7 +100,7 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 </main><div id="toast"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
-const K='pt1';let S={mode:'down',days:[],loads:[],notes:{},showGeyser:false};
+const K='pt1';let S={mode:'down',days:[],loads:[],notes:{}};
 try{const r=localStorage.getItem(K);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){toast('Could not save on this device')}};
 const $=id=>document.getElementById(id);
@@ -115,19 +109,10 @@ const f=n=>n==null?'—':String(r2(n));
 const pad=n=>String(n).padStart(2,'0');
 const now=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2500)}
-function migrate(){S.notes=S.notes||{};S.days.forEach(x=>{if(!x.ts)x.ts=x.date+'T20:00'});S.loads.forEach(x=>{if(!x.ts)x.ts=x.date+'T00:00'});if(S.showGeyser==null)S.showGeyser=false}
+function migrate(){S.notes=S.notes||{};S.days.forEach(x=>{if(!x.ts)x.ts=x.date+'T20:00'});S.loads.forEach(x=>{if(!x.ts)x.ts=x.date+'T00:00'})}
 migrate();
 let view='all';
 $('d').value=$('ld').value=now();$('month').value=now().slice(0,7);$('mode').value=S.mode;
-
-function applyGeyserUI(){
-  const on=!!S.showGeyser;
-  $('geyserRow').style.display=on?'':'none';
-  $('toggleGeyser').textContent=on?'Hide geyser reading':'+ Add geyser reading';
-  if(!on)$('g').value='';
-}
-applyGeyserUI();
-$('toggleGeyser').onclick=()=>{S.showGeyser=!S.showGeyser;save();applyGeyserUI()};
 const inR=d=>view==='all'||d.startsWith($('month').value);
 
 function calc(){
@@ -214,13 +199,7 @@ function render(){
   const ms=monthly();
   $('cmp').innerHTML=ms.length?'<tr><th>Month</th><th>Used</th><th>Geyser</th><th>House</th><th>Avg/day</th><th>Loaded</th></tr>'+ms.map(o=>`<tr><td>${o.k}</td><td>${r2(o.u)}</td><td>${r2(o.g)}</td><td>${r2(o.h)}</td><td>${o.n?r2(o.u/o.n):'—'}</td><td>${r2(o.lu)}</td></tr>`).join(''):'<tr><td>No data yet</td></tr>';
 }
-function fill(){
-  const e=S.days.find(x=>x.ts===$('d').value);
-  $('m').value=e?e.meter:'';
-  $('g').value=e&&e.geyser?e.geyser:'';
-  // If this reading has a geyser value, show the field
-  if(e&&e.geyser>0&&!S.showGeyser){S.showGeyser=true;save();applyGeyserUI()}
-}
+function fill(){const e=S.days.find(x=>x.ts===$('d').value);$('m').value=e?e.meter:'';$('g').value=e?e.geyser:''}
 $('cA').onchange=$('cB').onchange=()=>{cTouched=true;renderCmp2()};$('cM').onchange=renderCmp2;
 $('nd').value=now().slice(0,10);
 function fillNote(){$('nt').value=S.notes[$('nd').value]||''}
@@ -246,41 +225,15 @@ function clearLoadForm(){
   $('saveLoad').textContent='Add load';
   $('loadEditHint').style.display='none';
 }
-// Helper: push a timestamp a few seconds later so the load falls AFTER a reading
-function afterTs(ts, seconds=10){
-  const d=new Date(ts);
-  if(isNaN(d.getTime())) return ts;
-  d.setSeconds(d.getSeconds()+seconds);
-  const p=n=>String(n).padStart(2,'0');
-  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
-}
-
 $('saveLoad').onclick=()=>{
   let ts=$('ld').value;const units=parseFloat($('lu').value),cost=parseFloat($('lc').value)||0;
   if(isNaN(units))return toast('Enter units loaded');
-
   if($('lin').checked){
     const last=[...S.days].sort((a,b)=>a.ts<b.ts?1:-1)[0];
     if(!last)return toast('Add a reading first');
-    if(!confirm('The load will be attached just AFTER your latest reading.\n\nToday’s usage will stay normal. The adjustment will appear on the NEXT reading.\n\nContinue?'))return;
-    // Place load a few seconds AFTER the reading → correction falls on the next day
-    ts=afterTs(last.ts, 10);
-  } else {
-    // Smart rule: if chosen time is within 30 min of any reading,
-    // automatically move it just after that reading so the big number lands on the next day.
-    const loadTime=new Date(ts).getTime();
-    if(!isNaN(loadTime)){
-      const nearby=S.days
-        .map(r=>({r, diff:Math.abs(new Date(r.ts).getTime()-loadTime)}))
-        .filter(x=>x.diff <= 30*60*1000)
-        .sort((a,b)=>a.diff-b.diff)[0];
-      if(nearby){
-        ts=afterTs(nearby.r.ts, 10);
-        toast('Load time adjusted to just after nearby reading');
-      }
-    }
+    if(!confirm('Confirm: your LATEST meter reading already includes these '+units+' kWh?\n\nOnly click OK if you took the reading AFTER the units appeared on the meter.\n\nIf you took the reading before loading, click Cancel and leave the checkbox unticked.'))return;
+    ts=last.ts;
   }
-
   if(!ts)return toast('Enter date and time');
   const wasEdit=!!editingLoadId;
   if(editingLoadId){
