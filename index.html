@@ -47,10 +47,16 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 <section data-tab="add">
 <div class="card" style="margin-top:12px"><h2>Reading</h2>
 <div class="row"><div><label>Date &amp; time</label><input type="datetime-local" id="d"></div></div>
-<div class="row"><div><label>Meter reading (kWh)</label><input type="number" inputmode="decimal" step="any" id="m"></div>
-<div><label>Geyser since last reading (kWh) – optional</label><input type="number" inputmode="decimal" step="any" id="g" placeholder="leave blank if none"></div></div>
+<div class="row"><div><label>Meter reading (kWh)</label><input type="number" inputmode="decimal" step="any" id="m"></div></div>
+<div id="geyserRow" style="display:none;margin-bottom:8px">
+  <label>Geyser since last reading (kWh)</label>
+  <input type="number" inputmode="decimal" step="any" id="g" placeholder="leave blank if none">
+</div>
+<div class="row" style="margin-bottom:10px">
+  <button type="button" class="sec" id="toggleGeyser" style="width:auto;padding:8px 12px;font-size:13px">+ Add geyser reading</button>
+</div>
 <button id="saveDay">Save reading</button>
-<p class="mu">Add as many readings per day as you like (e.g. morning and evening). They all count as one day. Leave the geyser box empty if you don't have a reading for it. It is then counted as 0, so house usage equals total usage.</p></div>
+<p class="mu">Add as many readings per day as you like (e.g. morning and evening). They all count as one day. Geyser is optional — hide it if you don’t track it. When hidden it counts as 0, so house usage equals total usage.</p></div>
 <div class="card"><h2>Day note</h2>
 <div class="row"><div><label>Date</label><input type="date" id="nd"></div></div>
 <label>Why was use unusual? (power outage, guests, geyser left on…)</label>
@@ -100,7 +106,7 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 </main><div id="toast"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
-const K='pt1';let S={mode:'down',days:[],loads:[],notes:{}};
+const K='pt1';let S={mode:'down',days:[],loads:[],notes:{},showGeyser:false};
 try{const r=localStorage.getItem(K);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){toast('Could not save on this device')}};
 const $=id=>document.getElementById(id);
@@ -109,10 +115,19 @@ const f=n=>n==null?'—':String(r2(n));
 const pad=n=>String(n).padStart(2,'0');
 const now=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2500)}
-function migrate(){S.notes=S.notes||{};S.days.forEach(x=>{if(!x.ts)x.ts=x.date+'T20:00'});S.loads.forEach(x=>{if(!x.ts)x.ts=x.date+'T00:00'})}
+function migrate(){S.notes=S.notes||{};S.days.forEach(x=>{if(!x.ts)x.ts=x.date+'T20:00'});S.loads.forEach(x=>{if(!x.ts)x.ts=x.date+'T00:00'});if(S.showGeyser==null)S.showGeyser=false}
 migrate();
 let view='all';
 $('d').value=$('ld').value=now();$('month').value=now().slice(0,7);$('mode').value=S.mode;
+
+function applyGeyserUI(){
+  const on=!!S.showGeyser;
+  $('geyserRow').style.display=on?'':'none';
+  $('toggleGeyser').textContent=on?'Hide geyser reading':'+ Add geyser reading';
+  if(!on)$('g').value='';
+}
+applyGeyserUI();
+$('toggleGeyser').onclick=()=>{S.showGeyser=!S.showGeyser;save();applyGeyserUI()};
 const inR=d=>view==='all'||d.startsWith($('month').value);
 
 function calc(){
@@ -199,7 +214,13 @@ function render(){
   const ms=monthly();
   $('cmp').innerHTML=ms.length?'<tr><th>Month</th><th>Used</th><th>Geyser</th><th>House</th><th>Avg/day</th><th>Loaded</th></tr>'+ms.map(o=>`<tr><td>${o.k}</td><td>${r2(o.u)}</td><td>${r2(o.g)}</td><td>${r2(o.h)}</td><td>${o.n?r2(o.u/o.n):'—'}</td><td>${r2(o.lu)}</td></tr>`).join(''):'<tr><td>No data yet</td></tr>';
 }
-function fill(){const e=S.days.find(x=>x.ts===$('d').value);$('m').value=e?e.meter:'';$('g').value=e?e.geyser:''}
+function fill(){
+  const e=S.days.find(x=>x.ts===$('d').value);
+  $('m').value=e?e.meter:'';
+  $('g').value=e&&e.geyser?e.geyser:'';
+  // If this reading has a geyser value, show the field
+  if(e&&e.geyser>0&&!S.showGeyser){S.showGeyser=true;save();applyGeyserUI()}
+}
 $('cA').onchange=$('cB').onchange=()=>{cTouched=true;renderCmp2()};$('cM').onchange=renderCmp2;
 $('nd').value=now().slice(0,10);
 function fillNote(){$('nt').value=S.notes[$('nd').value]||''}
