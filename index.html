@@ -61,8 +61,10 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 <div class="row"><div><label>Date &amp; time loaded</label><input type="datetime-local" id="ld"></div></div>
 <div class="row"><div><label>Units loaded (kWh)</label><input type="number" inputmode="decimal" step="any" id="lu"></div>
 <div><label>Cost (optional)</label><input type="number" inputmode="decimal" step="any" id="lc"></div></div>
-<label class="chk"><input type="checkbox" id="lin"> My latest reading already shows these units (ignores the time above)</label>
+<label class="chk"><input type="checkbox" id="lin"> Latest reading already includes these units</label>
+<p class="mu" style="margin:4px 0 10px">Only tick this if you have already taken a meter reading <b>after</b> the units appeared on the meter. Otherwise leave it unticked and set the time to when you actually loaded.</p>
 <button id="saveLoad">Add load</button>
+<p class="mu" id="loadEditHint" style="display:none;margin-top:6px">Editing existing load – save to update, or clear the form to cancel.</p>
 <div class="wrap" style="margin-top:8px"><table id="loads"></table></div></div>
 </section>
 <section data-tab="stats">
@@ -191,7 +193,7 @@ function render(){
     (days.slice().reverse().map(o=>`<tr><td>${o.date.slice(5)}</td><td>${o.n}</td><td>${o.has?f(o.u):'—'}</td><td>${o.has?f(o.g):'—'}</td><td>${o.has?f(o.h):'—'}</td><td>${f(o.cu)}</td><td>${f(o.cg)}</td><td>${f(o.ch)}</td></tr>${noteRow(o.date,8)}`).join('')||'<tr><td>No readings here yet</td></tr>');
   const es=calc().filter(r=>inR(r.date)).reverse();
   $('ent').innerHTML=es.length?'<tr><th>Time</th><th>Meter</th><th>Geyser</th><th>Used</th><th></th></tr>'+es.map(r=>`<tr><td>${tt(r.ts)}</td><td>${f(r.meter)}</td><td>${f(r.geyser)}</td><td>${f(r.u)}</td><td><button class="x" data-t="${r.ts}">✕</button></td></tr>`).join(''):'';
-  $('loads').innerHTML=lm.length?'<tr><th>Time</th><th>Units</th><th>Cost</th><th></th></tr>'+lm.map(l=>`<tr><td>${tt(l.ts)}</td><td>${f(l.units)}</td><td>${l.cost?f(l.cost):'—'}</td><td><button class="x" data-l="${l.id}">✕</button></td></tr>`).join(''):'';
+  $('loads').innerHTML=lm.length?'<tr><th>Time</th><th>Units</th><th>Cost</th><th></th></tr>'+lm.map(l=>`<tr><td>${tt(l.ts)}</td><td>${f(l.units)}</td><td>${l.cost?f(l.cost):'—'}</td><td><button class="x" data-e-l="${l.id}" title="Edit">✎</button> <button class="x" data-l="${l.id}">✕</button></td></tr>`).join(''):'';
   const nd=Object.keys(S.notes).filter(inR).sort().reverse();
   $('notes').innerHTML=nd.length?nd.map(d=>`<tr><td data-e="${d}" style="color:var(--ac)">${d.slice(5)}</td><td style="text-align:left;white-space:normal">${esc(S.notes[d])}</td><td><button class="x" data-n="${d}">✕</button></td></tr>`).join(''):'<tr><td>No notes in this view</td></tr>';
   const ms=monthly();
@@ -214,21 +216,55 @@ $('saveDay').onclick=()=>{
   S.days=S.days.filter(x=>x.ts!==ts);S.days.push({ts,meter,geyser});save();
   if(view==='month')$('month').value=ts.slice(0,7);
   $('d').value=now();fill();render();toast('Saved')};
+let editingLoadId=null;
+function clearLoadForm(){
+  editingLoadId=null;
+  $('lu').value=$('lc').value='';
+  $('lin').checked=false;
+  $('ld').value=now();
+  $('saveLoad').textContent='Add load';
+  $('loadEditHint').style.display='none';
+}
 $('saveLoad').onclick=()=>{
   let ts=$('ld').value;const units=parseFloat($('lu').value),cost=parseFloat($('lc').value)||0;
   if(isNaN(units))return toast('Enter units loaded');
-  if($('lin').checked){const last=[...S.days].sort((a,b)=>a.ts<b.ts?1:-1)[0];if(!last)return toast('Add a reading first');ts=last.ts}
+  if($('lin').checked){
+    const last=[...S.days].sort((a,b)=>a.ts<b.ts?1:-1)[0];
+    if(!last)return toast('Add a reading first');
+    if(!confirm('Confirm: your LATEST meter reading already includes these '+units+' kWh?\n\nOnly click OK if you took the reading AFTER the units appeared on the meter.\n\nIf you took the reading before loading, click Cancel and leave the checkbox unticked.'))return;
+    ts=last.ts;
+  }
   if(!ts)return toast('Enter date and time');
-  S.loads.push({id:Date.now(),ts,units,cost});save();
-  $('lu').value=$('lc').value='';$('lin').checked=false;$('ld').value=now();
+  const wasEdit=!!editingLoadId;
+  if(editingLoadId){
+    S.loads=S.loads.filter(x=>String(x.id)!==String(editingLoadId));
+  }
+  S.loads.push({id:editingLoadId||Date.now(),ts,units,cost});
+  save();
+  clearLoadForm();
   if(view==='month')$('month').value=ts.slice(0,7);
-  render();toast('Load added')};
+  render();
+  toast(wasEdit?'Load updated':'Load added');
+};
 document.addEventListener('click',e=>{
   const t=e.target;
   if(t.dataset.t&&confirm('Delete reading '+tt(t.dataset.t)+'?')){S.days=S.days.filter(x=>x.ts!==t.dataset.t);save();render()}
   if(t.dataset.n&&confirm('Delete the note for '+t.dataset.n+'?')){delete S.notes[t.dataset.n];save();fillNote();render()}
   if(t.dataset.e){$('nd').value=t.dataset.e;fillNote();go('add');$('nt').focus()}
-  if(t.dataset.l&&confirm('Delete this load?')){S.loads=S.loads.filter(x=>String(x.id)!==t.dataset.l);save();render()}
+  if(t.dataset.l&&confirm('Delete this load?')){S.loads=S.loads.filter(x=>String(x.id)!==t.dataset.l);save();clearLoadForm();render()}
+  if(t.dataset.eL){
+    const l=S.loads.find(x=>String(x.id)===t.dataset.eL);
+    if(!l)return;
+    editingLoadId=l.id;
+    $('ld').value=l.ts;
+    $('lu').value=l.units;
+    $('lc').value=l.cost||'';
+    $('lin').checked=false;
+    $('saveLoad').textContent='Update load';
+    $('loadEditHint').style.display='block';
+    go('add');
+    window.scrollTo(0,0);
+  }
 });
 function download(name,data){const b=new Blob([data],{type:'application/octet-stream'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 $('bk').onclick=()=>download('power-tracker-backup-'+now().slice(0,10)+'.json',JSON.stringify(S));
