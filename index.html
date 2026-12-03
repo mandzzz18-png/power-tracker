@@ -47,10 +47,16 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 <section data-tab="add">
 <div class="card" style="margin-top:12px"><h2>Reading</h2>
 <div class="row"><div><label>Date &amp; time</label><input type="datetime-local" id="d"></div></div>
-<div class="row"><div><label>Meter reading (kWh)</label><input type="number" inputmode="decimal" step="any" id="m"></div>
-<div><label>Geyser since last reading (kWh) – optional</label><input type="number" inputmode="decimal" step="any" id="g" placeholder="leave blank if none"></div></div>
+<div class="row"><div><label>Meter reading (kWh)</label><input type="number" inputmode="decimal" step="any" id="m"></div></div>
+<div id="geyserRow" style="display:none;margin-bottom:8px">
+  <label>Geyser since last reading (kWh)</label>
+  <input type="number" inputmode="decimal" step="any" id="g" placeholder="leave blank if none">
+</div>
+<div class="row" style="margin-bottom:10px">
+  <button type="button" class="sec" id="toggleGeyser" style="width:auto;padding:8px 12px;font-size:13px">+ Add geyser reading</button>
+</div>
 <button id="saveDay">Save reading</button>
-<p class="mu">Add as many readings per day as you like (e.g. morning and evening). They all count as one day. Leave the geyser box empty if you don't have a reading for it. It is then counted as 0, so house usage equals total usage.</p></div>
+<p class="mu">Add as many readings per day as you like (e.g. morning and evening). They all count as one day. Geyser is optional — hide it if you don’t track it. When hidden it counts as 0, so house usage equals total usage.</p></div>
 <div class="card"><h2>Day note</h2>
 <div class="row"><div><label>Date</label><input type="date" id="nd"></div></div>
 <label>Why was use unusual? (power outage, guests, geyser left on…)</label>
@@ -62,15 +68,19 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 <div class="row"><div><label>Units loaded (kWh)</label><input type="number" inputmode="decimal" step="any" id="lu"></div>
 <div><label>Cost (optional)</label><input type="number" inputmode="decimal" step="any" id="lc"></div></div>
 <label class="chk"><input type="checkbox" id="lin"> Latest reading already includes these units</label>
-<p class="mu" style="margin:4px 0 10px">Only tick this if you have already taken a meter reading <b>after</b> the units appeared on the meter. Otherwise leave it unticked and set the time to when you actually loaded.</p>
+<p class="mu" style="margin:4px 0 10px">Tick this when you have already taken a reading after loading. The load will be placed just after that reading so today’s usage stays normal and the adjustment appears on the next day.</p>
 <button id="saveLoad">Add load</button>
 <p class="mu" id="loadEditHint" style="display:none;margin-top:6px">Editing existing load – save to update, or clear the form to cancel.</p>
 <div class="wrap" style="margin-top:8px"><table id="loads"></table></div></div>
 </section>
 <section data-tab="stats">
-<div class="row"><button id="vAll" class="sec on">Cumulative (all)</button><button id="vMon" class="sec">Single month</button></div>
+<div class="row"><button id="vAll" class="sec on">All data</button><button id="vMon" class="sec">Single month</button></div>
 <div class="row" id="mon" style="display:none"><div><label>Month</label><input type="month" id="month"></div></div>
-<div class="mu" id="sc" style="margin:0 0 6px"></div>
+<div class="row" id="cumModeRow" style="margin-top:4px">
+  <button id="cumOverall" class="sec on" style="font-size:12px">Overall cumulative</button>
+  <button id="cumMonthly" class="sec" style="font-size:12px">Monthly cumulative</button>
+</div>
+<div class="mu" id="sc" style="margin:6px 0"></div>
 <div class="grid" id="stats"></div>
 <div class="card"><h2>Notes</h2><div class="wrap"><table id="notes"></table></div><p class="mu">Tap a date to edit its note.</p></div>
 <div class="card"><h2>Daily log</h2><div class="wrap"><table id="log"></table></div>
@@ -100,7 +110,7 @@ summary{color:var(--mu);font-size:13px;margin:6px 0}
 </main><div id="toast"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
-const K='pt1';let S={mode:'down',days:[],loads:[],notes:{}};
+const K='pt1';let S={mode:'down',days:[],loads:[],notes:{},showGeyser:false};
 try{const r=localStorage.getItem(K);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){toast('Could not save on this device')}};
 const $=id=>document.getElementById(id);
@@ -109,10 +119,19 @@ const f=n=>n==null?'—':String(r2(n));
 const pad=n=>String(n).padStart(2,'0');
 const now=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2500)}
-function migrate(){S.notes=S.notes||{};S.days.forEach(x=>{if(!x.ts)x.ts=x.date+'T20:00'});S.loads.forEach(x=>{if(!x.ts)x.ts=x.date+'T00:00'})}
+function migrate(){S.notes=S.notes||{};S.days.forEach(x=>{if(!x.ts)x.ts=x.date+'T20:00'});S.loads.forEach(x=>{if(!x.ts)x.ts=x.date+'T00:00'});if(S.showGeyser==null)S.showGeyser=false}
 migrate();
 let view='all';
 $('d').value=$('ld').value=now();$('month').value=now().slice(0,7);$('mode').value=S.mode;
+
+function applyGeyserUI(){
+  const on=!!S.showGeyser;
+  $('geyserRow').style.display=on?'':'none';
+  $('toggleGeyser').textContent=on?'Hide geyser reading':'+ Add geyser reading';
+  if(!on)$('g').value='';
+}
+applyGeyserUI();
+$('toggleGeyser').onclick=()=>{S.showGeyser=!S.showGeyser;save();applyGeyserUI()};
 const inR=d=>view==='all'||d.startsWith($('month').value);
 
 function calc(){
@@ -124,13 +143,20 @@ function calc(){
       u=S.mode==='down'?p.meter+ld-d.meter:d.meter-p.meter}
     return{...d,date:d.ts.slice(0,10),u,h:u==null?null:u-d.geyser}});
 }
+let cumMode='overall'; // 'overall' | 'monthly'
 function dayRows(){
   const m={};
   calc().filter(r=>inR(r.date)).forEach(r=>{
     const o=m[r.date]=m[r.date]||{date:r.date,n:0,u:0,g:0,h:0,has:false};
     o.n++;if(r.u!=null){o.u+=r.u;o.g+=r.geyser;o.h+=r.h;o.has=true}});
-  let cu=0,cg=0,ch=0;
-  return Object.values(m).sort((a,b)=>a.date<b.date?-1:1).map(o=>{cu+=o.u;cg+=o.g;ch+=o.h;return{...o,cu,cg,ch}});
+  let cu=0,cg=0,ch=0,prevMonth='';
+  const useMonthly=cumMode==='monthly'||view==='month';
+  return Object.values(m).sort((a,b)=>a.date<b.date?-1:1).map(o=>{
+    const mon=o.date.slice(0,7);
+    if(useMonthly&&mon!==prevMonth){cu=0;cg=0;ch=0;prevMonth=mon}
+    cu+=o.u;cg+=o.g;ch+=o.h;
+    return{...o,cu,cg,ch};
+  });
 }
 function monthly(){
   const mm={},get=k=>mm[k]=mm[k]||{k,u:0,g:0,h:0,days:new Set(),lu:0,lc:0};
@@ -182,14 +208,25 @@ function renderCmp2(){
 function render(){
   renderCmp2();
   $('mon').style.display=view==='month'?'':'none';
+  $('cumModeRow').style.display=view==='all'?'':'none';
   $('vAll').className='sec'+(view==='all'?' on':'');$('vMon').className='sec'+(view==='month'?' on':'');
-  $('sc').textContent=view==='all'?'All data (cumulative)':'Month: '+$('month').value;
+  $('cumOverall').className='sec'+(cumMode==='overall'?' on':'');
+  $('cumMonthly').className='sec'+(cumMode==='monthly'?' on':'');
+  const cumLabel=view==='month'||cumMode==='monthly'?'monthly cumulative':'overall cumulative';
+  $('sc').textContent=view==='all'?('All data · '+cumLabel):('Month: '+$('month').value+' · monthly cumulative');
   const days=dayRows(),last=days[days.length-1]||{cu:0,cg:0,ch:0};
+  // Top cards always show totals for the current view (overall when viewing all data)
+  let cardU=last.cu, cardG=last.cg, cardH=last.ch;
+  if(view==='all'&&cumMode==='monthly'){
+    const allRows=(()=>{const m={};calc().forEach(r=>{const o=m[r.date]=m[r.date]||{u:0,g:0,h:0,has:false};if(r.u!=null){o.u+=r.u;o.g+=r.geyser;o.h+=r.h;o.has=true}});let u=0,g=0,h=0;Object.values(m).forEach(o=>{u+=o.u;g+=o.g;h+=o.h});return{u,g,h}})();
+    cardU=allRows.u;cardG=allRows.g;cardH=allRows.h;
+  }
   const lm=S.loads.filter(l=>inR(l.ts)).sort((a,b)=>a.ts<b.ts?1:-1);
   const lu=lm.reduce((s,l)=>s+l.units,0),lc=lm.reduce((s,l)=>s+(l.cost||0),0);
-  $('stats').innerHTML=[['Total used',r2(last.cu)+' kWh'],['Geyser',r2(last.cg)+' kWh'],['House (no geyser)',r2(last.ch)+' kWh'],['Loaded',r2(lu)+' kWh'+(lc?' · '+r2(lc):'')]]
+  $('stats').innerHTML=[['Total used',r2(cardU)+' kWh'],['Geyser',r2(cardG)+' kWh'],['House (no geyser)',r2(cardH)+' kWh'],['Loaded',r2(lu)+' kWh'+(lc?' · '+r2(lc):'')]]
     .map(([a,b])=>`<div class="stat"><span>${a}</span><b>${b}</b></div>`).join('');
-  $('log').innerHTML='<tr><th>Date</th><th>Reads</th><th>Used</th><th>Geyser</th><th>House</th><th>Cum.</th><th>Cum. geyser</th><th>Cum. house</th></tr>'+
+  const cumHead=view==='month'||cumMode==='monthly'?'Month cum.':'Overall cum.';
+  $('log').innerHTML=`<tr><th>Date</th><th>Reads</th><th>Used</th><th>Geyser</th><th>House</th><th>${cumHead}</th><th>Cum. geyser</th><th>Cum. house</th></tr>`+
     (days.slice().reverse().map(o=>`<tr><td>${o.date.slice(5)}</td><td>${o.n}</td><td>${o.has?f(o.u):'—'}</td><td>${o.has?f(o.g):'—'}</td><td>${o.has?f(o.h):'—'}</td><td>${f(o.cu)}</td><td>${f(o.cg)}</td><td>${f(o.ch)}</td></tr>${noteRow(o.date,8)}`).join('')||'<tr><td>No readings here yet</td></tr>');
   const es=calc().filter(r=>inR(r.date)).reverse();
   $('ent').innerHTML=es.length?'<tr><th>Time</th><th>Meter</th><th>Geyser</th><th>Used</th><th></th></tr>'+es.map(r=>`<tr><td>${tt(r.ts)}</td><td>${f(r.meter)}</td><td>${f(r.geyser)}</td><td>${f(r.u)}</td><td><button class="x" data-t="${r.ts}">✕</button></td></tr>`).join(''):'';
@@ -199,7 +236,13 @@ function render(){
   const ms=monthly();
   $('cmp').innerHTML=ms.length?'<tr><th>Month</th><th>Used</th><th>Geyser</th><th>House</th><th>Avg/day</th><th>Loaded</th></tr>'+ms.map(o=>`<tr><td>${o.k}</td><td>${r2(o.u)}</td><td>${r2(o.g)}</td><td>${r2(o.h)}</td><td>${o.n?r2(o.u/o.n):'—'}</td><td>${r2(o.lu)}</td></tr>`).join(''):'<tr><td>No data yet</td></tr>';
 }
-function fill(){const e=S.days.find(x=>x.ts===$('d').value);$('m').value=e?e.meter:'';$('g').value=e?e.geyser:''}
+function fill(){
+  const e=S.days.find(x=>x.ts===$('d').value);
+  $('m').value=e?e.meter:'';
+  $('g').value=e&&e.geyser?e.geyser:'';
+  // If this reading has a geyser value, show the field
+  if(e&&e.geyser>0&&!S.showGeyser){S.showGeyser=true;save();applyGeyserUI()}
+}
 $('cA').onchange=$('cB').onchange=()=>{cTouched=true;renderCmp2()};$('cM').onchange=renderCmp2;
 $('nd').value=now().slice(0,10);
 function fillNote(){$('nt').value=S.notes[$('nd').value]||''}
@@ -209,6 +252,8 @@ $('saveNote').onclick=()=>{const d=$('nd').value,t=$('nt').value.trim();if(!d)re
 $('d').onchange=fill;$('month').onchange=render;
 $('vAll').onclick=()=>{view='all';render()};
 $('vMon').onclick=()=>{view='month';render()};
+$('cumOverall').onclick=()=>{cumMode='overall';render()};
+$('cumMonthly').onclick=()=>{cumMode='monthly';render()};
 $('mode').onchange=()=>{S.mode=$('mode').value;save();render()};
 $('saveDay').onclick=()=>{
   const ts=$('d').value,meter=parseFloat($('m').value),geyser=parseFloat($('g').value)||0;
@@ -225,15 +270,41 @@ function clearLoadForm(){
   $('saveLoad').textContent='Add load';
   $('loadEditHint').style.display='none';
 }
+// Helper: push a timestamp a few seconds later so the load falls AFTER a reading
+function afterTs(ts, seconds=10){
+  const d=new Date(ts);
+  if(isNaN(d.getTime())) return ts;
+  d.setSeconds(d.getSeconds()+seconds);
+  const p=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+}
+
 $('saveLoad').onclick=()=>{
   let ts=$('ld').value;const units=parseFloat($('lu').value),cost=parseFloat($('lc').value)||0;
   if(isNaN(units))return toast('Enter units loaded');
+
   if($('lin').checked){
     const last=[...S.days].sort((a,b)=>a.ts<b.ts?1:-1)[0];
     if(!last)return toast('Add a reading first');
-    if(!confirm('Confirm: your LATEST meter reading already includes these '+units+' kWh?\n\nOnly click OK if you took the reading AFTER the units appeared on the meter.\n\nIf you took the reading before loading, click Cancel and leave the checkbox unticked.'))return;
-    ts=last.ts;
+    if(!confirm('The load will be attached just AFTER your latest reading.\n\nToday’s usage will stay normal. The adjustment will appear on the NEXT reading.\n\nContinue?'))return;
+    // Place load a few seconds AFTER the reading → correction falls on the next day
+    ts=afterTs(last.ts, 10);
+  } else {
+    // Smart rule: if chosen time is within 30 min of any reading,
+    // automatically move it just after that reading so the big number lands on the next day.
+    const loadTime=new Date(ts).getTime();
+    if(!isNaN(loadTime)){
+      const nearby=S.days
+        .map(r=>({r, diff:Math.abs(new Date(r.ts).getTime()-loadTime)}))
+        .filter(x=>x.diff <= 30*60*1000)
+        .sort((a,b)=>a.diff-b.diff)[0];
+      if(nearby){
+        ts=afterTs(nearby.r.ts, 10);
+        toast('Load time adjusted to just after nearby reading');
+      }
+    }
   }
+
   if(!ts)return toast('Enter date and time');
   const wasEdit=!!editingLoadId;
   if(editingLoadId){
